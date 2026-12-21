@@ -1,94 +1,118 @@
-# Hardened FastAPI ML Inference API
+ML Inference API (fastapi-ml-inference-api)
 
-A production-oriented Python microservice that serves text-generation inference using Hugging Face Transformers (`gpt2`) behind a FastAPI REST interface, wrapped with authentication, prompt-injection guardrails, input bounds, latency telemetry, and automated testing.
+A production-minded NLP text-generation microservice built with FastAPI, PyTorch, and Hugging Face Transformers (gpt2). Designed with startup model caching, constant-time API key authentication, prompt-injection guardrails, concurrency throttling, and automated testing.
 
-## What This Project Does
-Deploying raw machine learning models over HTTP exposes applications to unauthorized compute usage, denial-of-service payloads, and adversarial prompt injection. This service wraps a local `gpt2` text-generation pipeline inside a hardened API layer that validates, authenticates, and inspects every incoming request before running model inference.
+Key Features
 
-### Request Lifecycle & Architecture
-1. **Authentication (`X-API-Key`):** Incoming `POST /generate` requests are checked against an environment-configured secret (`INFERENCE_API_KEY`) via FastAPI's `APIKeyHeader` dependency. Unauthenticated calls fail fast with `HTTP 401`.
-2. **Schema & Resource Validation:** Pydantic enforces strict payload limits (`text` between `1` and `500` characters; `max_new_tokens` bounded to `5–150`) to prevent oversized inputs from exhausting memory or hanging CPU/GPU workers.
-3. **Pre-Inference Security Guardrails:** A regex inspection layer screens prompts for common prompt-injection and credential-leak patterns (e.g., instruction overrides or `system prompt` probing), blocking suspicious inputs with `HTTP 400` before inference occurs.
-4. **Model Inference & Telemetry:** Validated requests run through the Hugging Face `text-generation` pipeline loaded at startup, returning both the generated text and measured execution latency (`latency_ms`) while logging performance metrics.
-5. **Service Health Monitoring:** A lightweight `GET /health` endpoint reports service readiness and confirms the ML pipeline is loaded for container orchestrators or load balancers.
+• Startup Model Caching: Loads the Hugging Face gpt2 pipeline once at startup to eliminate cold-start model loading overhead on individual requests.
+• Hardened Authentication: Protects inference endpoints with X-API-Key header validation using constant-time comparison (secrets.compare_digest) to mitigate timing attacks.
+• Input Guardrails & Strict Bounds: Enforces payload constraints via Pydantic (1–500 input characters, 5–150 generated tokens) and screens prompts against regex-based prompt-injection and credential-leak patterns.
+• Concurrency & Resource Protection: Uses a threading.Semaphore to cap simultaneous model executions, preventing CPU/memory thrashing under concurrent traffic.
+• Observability & Health Checks: Exposes a /health readiness endpoint and logs per-request inference latency (latency_ms).
+• Containerized & Tested: Includes a Dockerfile for portable deployment and a fast pytest suite using mocked model inference.
 
----
+Project Structure
 
-## Tech Stack
-* **API & Validation:** Python, FastAPI, Pydantic, Uvicorn
-* **ML Inference:** Hugging Face `transformers`, PyTorch (`gpt2`)
-* **Security & Testing:** FastAPI `APIKeyHeader`, regex input filtering, `pytest`, `httpx` (`TestClient`)
-* **Deployment:** Docker (`python:3.10-slim`)
+Show Code
+Download diagram SVG
 
----
+Quickstart (Local Setup)
 
-## Project Structure
-```text
-fastapi-ml-inference-api/
-├── webapp/
-│   ├── __init__.py
-│   └── main.py          # FastAPI app, auth, guardrails, and inference logic
-├── tests/
-│   └── test_main.py     # Pytest suite verifying health, 401 auth, and 400 guardrails
-├── Dockerfile           # Container image definition
-├── requirements.txt     # Pinned Python dependencies
-└── README.md
-```
 
----
+1. Clone & Create a Virtual Environment
 
-## Quickstart (Local Setup)
+bash
+git clone https://github.com/shria1/fastapi-ml-inference-api.git
+cd fastapi-ml-inference-api
 
-1. **Clone the repository and activate a virtual environment:**
-   ```bash
-   git clone https://github.com
-   cd fastapi-ml-inference-api
-   python3 -m venv venv
-   source venv/bin/activate
-   pip install -r requirements.txt
-   ```
+python3 -m venv venv
+source venv/bin/activate      # On Windows: venv\Scripts\activate
+pip install -r requirements.txt
+Use code with caution.
 
-2. **Start the FastAPI server:**
-   ```bash
-   uvicorn webapp.main:app --reload
-   ```
-   Open `http://127.0.0` in your browser to explore the interactive Swagger UI.
+2. Configure Environment Variables (Optional)
 
----
+If INFERENCE_API_KEY is not set, the service defaults to dev-secret-key-123 for local development:
+bash
+export INFERENCE_API_KEY="your-custom-secret-key"
+Use code with caution.
 
-## Example API Usage
+3. Run the Server
 
-### 1. Health Check
-```bash
-curl http://127.0.0
-```
-**Response:**
-```json
+bash
+uvicorn webapp.main:app --host 0.0.0.0 --port 8000
+Use code with caution.
+Interactive API documentation is available at http://localhost:8000/docs.
+
+API Reference
+
+
+GET /health
+
+Checks service readiness and confirms whether the model pipeline is loaded.
+Response (200 OK):
+json
 {
   "status": "healthy",
   "model_loaded": true
 }
-```
+Use code with caution.
 
-### 2. Authenticated Text Generation
-```bash
-curl -X POST http://127.0.0 \
+POST /generate
+
+Generates text from an input prompt. Requires a valid X-API-Key header.
+Example Request:
+bash
+curl -X POST "http://localhost:8000/generate" \
   -H "Content-Type: application/json" \
   -H "X-API-Key: dev-secret-key-123" \
-  -d '{"text": "Zero-trust architecture in AI systems ensures", "max_new_tokens": 30}'
-```
+  -d '{
+    "text": "Machine learning deployment requires",
+    "max_new_tokens": 35
+  }'
+Use code with caution.
+Example Response (200 OK):
+json
+{
+  "generated_text": "Machine learning deployment requires careful monitoring of latency, input validation, and resource limits...",
+  "latency_ms": 412.35
+}
+Use code with caution.
+Error Responses:
+• 401 Unauthorized: Missing or invalid X-API-Key header.
+• 400 Bad Request: Prompt rejected by security guardrails.
+• 422 Unprocessable Entity: Input violates Pydantic length or token bounds.
+• 500 Internal Server Error: Model inference failure.
 
----
+Testing & Coverage
 
-## Testing & Containerization
+Run the test suite with pytest-cov (model calls are mocked so tests run in seconds without downloading weights):
+bash
+python -m pytest --cov=webapp --cov-report=term-missing
+Use code with caution.
 
-### Run Automated Tests
-```bash
-python -m pytest
-```
+Benchmarking (Latency & Throughput)
 
-### Build & Run with Docker
-```bash
+With the server running in one terminal (uvicorn webapp.main:app --host 127.0.0.1 --port 8000), run the benchmark script in a second terminal to measure local p50/p95 latency and throughput:
+bash
+python benchmark.py
+Use code with caution.
+
+Metric	Value (Local CPU)	Notes
+Test Coverage
+	[XX]%	Measured via pytest --cov=webapp
+p50 Latency
+	[XXX] ms	35 generated tokens, concurrency = 2
+p95 Latency
+	[XXX] ms	35 generated tokens, concurrency = 2
+Throughput
+	[X.XX] req/s	Sustained requests per second
+
+Benchmarking (Latency & Throughput)Export to Sheets
+
+Docker Deployment
+
+bash
 docker build -t fastapi-ml-inference-api .
-docker run -p 8000:8000 -e INFERENCE_API_KEY="your-secret-key" fastapi-ml-inference-api
-```
+docker run -p 8000:8000 -e INFERENCE_API_KEY="prod-secret-key" fastapi-ml-inference-api
+Use code with caution.
